@@ -1,0 +1,100 @@
+# Production stack untuk seninet-api (FastAPI + SQLModel + asyncpg + SIWE/JWT).
+#
+#   podman compose -f production-compose.yml up -d --build
+#   podman compose -f production-compose.yml logs -f api
+#   podman compose -f production-compose.yml down
+#
+# API: http://localhost:8000   (docs/redoc/openapi dimatikan karena production)
+# DB : postgres/pgvector, dipublish ke host port 5432.
+#
+# Prod differences: ENVIRONMENT=production (docs/redoc/openapi disabled,
+# debug forced off), DATABASE_URL diarahkan ke service db lewat jaringan
+# podman (db:5432) — bukan localhost — dan image tag :prod.
+
+name: seninet-api-prod
+
+services:
+  db:
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg17}
+    container_name: seninet-api-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-seni-net}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-1234567890}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-seni-net}
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 15s
+    networks:
+      default:
+        aliases:
+          - db
+          - pgvector-1
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: seninet-api:prod
+    container_name: seninet-api
+    restart: unless-stopped
+    init: true
+    env_file:
+      - .env
+    environment:
+      ENVIRONMENT: production
+      DEBUG: "false"
+      HOST: 0.0.0.0
+      PORT: ${PORT:-8000}
+      # Container-internal host menimpa default localhost dari .env.
+      DATABASE_URL: postgresql://postgres:1234567890@db:5432/seni-net
+    ports:
+      - "${PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    networks:
+      default:
+        aliases:
+          - api
+          - seninet-api
+
+  adminer:
+    image: ${ADMINER_IMAGE:-adminer:latest}
+    container_name: seninet-api-adminer
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ADMINER_DEFAULT_SERVER: db
+    ports:
+      - "${ADMINER_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks:
+      default:
+        aliases:
+          - adminer
+
+volumes:
+  postgres_data:
