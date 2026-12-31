@@ -56,7 +56,8 @@ services:
       HOST: 0.0.0.0
       PORT: ${PORT:-8000}
       # Container-internal host menimpa default localhost dari .env.
-      DATABASE_URL: postgresql://postgres:1234567890@db:5432/seni-net
+      # User/password/nama DB/port diambil dari .env (sinkron dengan service db).
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-1234567890}@db:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-seni-net}
     ports:
       - "${PORT:-8000}:8000"
     depends_on:
